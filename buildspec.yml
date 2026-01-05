@@ -1,0 +1,87 @@
+version: 0.2
+
+phases:
+  install:
+    commands:
+      - echo "Fase install verificando Docker y AWS CLI"
+      - docker --version || echo "Docker no disponible"
+      - aws --version
+
+  pre_build:
+    commands:
+      - echo "Fase pre_build login en ECR"
+      - export AWS_REGION=${AWS_DEFAULT_REGION}
+      - aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+
+  build:
+    commands:
+      - echo "Fase build construyendo imágenes Docker"
+      - echo "Construyendo Lambda1 (Extractor)"
+      - cd lambdas/glo3d
+      - docker build -t ${IMAGE_REPO_NAME_GLO3D}:latest .
+      - export IMAGE_URI_GLO3D=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE_REPO_NAME_GLO3D}:latest
+      - docker tag ${IMAGE_REPO_NAME_GLO3D}:latest ${IMAGE_URI_GLO3D}
+      - cd ../..
+      - echo "Construyendo Lambda2 (Processor)"
+      - cd lambdas/autored
+      - docker build -t ${IMAGE_REPO_NAME_AUTORED}:latest .
+      - export IMAGE_URI_AUTORED=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE_REPO_NAME_AUTORED}:latest
+      - docker tag ${IMAGE_REPO_NAME_AUTORED}:latest ${IMAGE_URI_AUTORED}
+      - cd ../..
+      - echo "Construyendo Lambda4 (ProcessCsv)"
+      - cd lambdas/csv_processes
+      - docker build -t ${IMAGE_REPO_NAME_PROCESS_CSV}:latest .
+      - export IMAGE_URI_PROCESS_CSV=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE_REPO_NAME_PROCESS_CSV}:latest
+      - docker tag ${IMAGE_REPO_NAME_PROCESS_CSV}:latest ${IMAGE_URI_PROCESS_CSV}
+      - cd ../..
+      - echo "Construyendo Lambda3 (Uploader)"
+      - cd lambdas/rainworx
+      - docker build -t ${IMAGE_REPO_NAME_RAINWORX}:latest .
+      - export IMAGE_URI_RAINWORX=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${IMAGE_REPO_NAME_RAINWORX}:latest
+      - docker tag ${IMAGE_REPO_NAME_RAINWORX}:latest ${IMAGE_URI_RAINWORX}
+      - cd ../..
+
+  post_build:
+    commands:
+      - echo "Fase post_build push a ECR y actualización de Lambdas"
+      - echo "Haciendo push de Lambda1 -> ${IMAGE_URI_GLO3D}"
+      - docker push ${IMAGE_URI_GLO3D}
+      - echo "Haciendo push de Lambda2 -> ${IMAGE_URI_AUTORED}"
+      - docker push ${IMAGE_URI_AUTORED}
+      - echo "Haciendo push de Lambda3 -> ${IMAGE_URI_PROCESS_CSV}"
+      - docker push ${IMAGE_URI_PROCESS_CSV}
+      - echo "Haciendo push de Lambda4 -> ${IMAGE_URI_RAINWORX}"
+      - docker push ${IMAGE_URI_RAINWORX}
+      - >
+        if [ -n "${LAMBDA_FUNCTION_NAME_GLO3D}" ]; then
+          echo "Actualizando Lambda1 ${LAMBDA_FUNCTION_NAME_GLO3D}";
+          aws lambda update-function-code --function-name "${LAMBDA_FUNCTION_NAME_GLO3D}" --image-uri "${IMAGE_URI_GLO3D}";
+        else
+          echo "LAMBDA_FUNCTION_NAME_GLO3D no definido, se omite update.";
+        fi
+      - >
+        if [ -n "${LAMBDA_FUNCTION_NAME_AUTORED}" ]; then
+          echo "Actualizando Lambda2 ${LAMBDA_FUNCTION_NAME_AUTORED}";
+          aws lambda update-function-code --function-name "${LAMBDA_FUNCTION_NAME_AUTORED}" --image-uri "${IMAGE_URI_AUTORED}";
+        else
+          echo "LAMBDA_FUNCTION_NAME_AUTORED no definido, se omite update.";
+        fi
+      - >
+        if [ -n "${LAMBDA_FUNCTION_NAME_PROCESS_CSV}" ]; then
+          echo "Actualizando Lambda4 ${LAMBDA_FUNCTION_NAME_PROCESS_CSV}";
+          aws lambda update-function-code --function-name "${LAMBDA_FUNCTION_NAME_PROCESS_CSV}" --image-uri "${IMAGE_URI_PROCESS_CSV}";
+        else
+          echo "LAMBDA_FUNCTION_NAME_PROCESS_CSV no definido, se omite update.";
+        fi
+      - >
+        if [ -n "${LAMBDA_FUNCTION_NAME_RAINWORX}" ]; then
+          echo "Actualizando Lambda3 ${LAMBDA_FUNCTION_NAME_RAINWORX}";
+          aws lambda update-function-code --function-name "${LAMBDA_FUNCTION_NAME_RAINWORX}" --image-uri "${IMAGE_URI_RAINWORX}";
+        else
+          echo "LAMBDA_FUNCTION_NAME_RAINWORX no definido, se omite update.";
+        fi
+
+artifacts:
+  files:
+    - "**/*"
+  discard-paths: no

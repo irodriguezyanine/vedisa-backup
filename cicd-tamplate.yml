@@ -1,0 +1,501 @@
+  AWSTemplateFormatVersion: "2010-09-09"
+  Description: "3 Lambdas (contenedor) en subnet privada, EC2 puente en pública y DynamoDB"
+
+  Parameters:
+    VpcCidr:
+      Type: String
+      Default: 10.0.0.0/16
+    PublicSubnetCidr:
+      Type: String
+      Default: 10.0.1.0/24
+    PrivateSubnetCidr:
+      Type: String
+      Default: 10.0.2.0/24
+
+    EC2KeyPair:
+      Type: AWS::EC2::KeyPair::KeyName
+      Description: "Key pair para conectarse a la NAT instance"
+    
+    EC2AmiId:
+      Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+      Default: /aws/service/ami-amazon-linux-latest/amzn2-ami-hvm-x86_64-gp2
+      Description: "AMI para la NAT instance (ej: Amazon Linux 2)"
+    
+
+    DeployLambdas:
+        Type: String
+        Default: "false"
+        AllowedValues:
+          - "true"
+          - "false"
+        Description: "Ponelo en true recién cuando ya existan las imágenes en ECR"
+
+  Conditions:
+    ShouldDeployLambdas: !Equals [!Ref DeployLambdas, "true"]
+
+
+  Resources:
+    # ---------- VPC & Networking ----------
+    VPC:
+      Type: AWS::EC2::VPC
+      Properties:
+        CidrBlock: !Ref VpcCidr
+        EnableDnsSupport: true
+        EnableDnsHostnames: true
+        Tags:
+          - Key: Name
+            Value: DemoVpc
+
+    InternetGateway:
+      Type: AWS::EC2::InternetGateway
+
+    VPCGatewayAttachment:
+      Type: AWS::EC2::VPCGatewayAttachment
+      Properties:
+        VpcId: !Ref VPC
+        InternetGatewayId: !Ref InternetGateway
+
+    PublicSubnet:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref VPC
+        CidrBlock: !Ref PublicSubnetCidr
+        MapPublicIpOnLaunch: true
+        AvailabilityZone: !Select [0, !GetAZs ""]
+        Tags:
+          - Key: Name
+            Value: PublicSubnet
+
+    PrivateSubnet:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref VPC
+        CidrBlock: !Ref PrivateSubnetCidr
+        MapPublicIpOnLaunch: false
+        AvailabilityZone: !Select [0, !GetAZs ""]
+        Tags:
+          - Key: Name
+            Value: PrivateSubnet
+
+    PublicRouteTable:
+      Type: AWS::EC2::RouteTable
+      Properties:
+        VpcId: !Ref VPC
+
+    PublicRoute:
+      Type: AWS::EC2::Route
+      Properties:
+        RouteTableId: !Ref PublicRouteTable
+        DestinationCidrBlock: 0.0.0.0/0
+        GatewayId: !Ref InternetGateway
+
+    PublicSubnetRouteTableAssociation:
+      Type: AWS::EC2::SubnetRouteTableAssociation
+      Properties:
+        SubnetId: !Ref PublicSubnet
+        RouteTableId: !Ref PublicRouteTable
+
+    PrivateRoute:
+      Type: AWS::EC2::Route
+      DependsOn:
+        - NATInstance
+        - PrivateRouteTable
+      Properties:
+        RouteTableId: !Ref PrivateRouteTable
+        DestinationCidrBlock: 0.0.0.0/0
+        InstanceId: !Ref NATInstance
+      
+    PrivateRouteTable:
+      Type: AWS::EC2::RouteTable
+      Properties:
+        VpcId: !Ref VPC
+    
+    PrivateSubnetRouteTableAssociation:
+      Type: AWS::EC2::SubnetRouteTableAssociation
+      Properties:
+        SubnetId: !Ref PrivateSubnet
+        RouteTableId: !Ref PrivateRouteTable
+
+    # ---------- Security Groups ----------
+    LambdaSG:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: "Security group para Lambdas en subnet privada"
+        VpcId: !Ref VPC
+        # Egress abierto (las reglas reales se limitan con la route table+NAT)
+        SecurityGroupEgress:
+          - IpProtocol: -1
+            CidrIp: 0.0.0.0/0
+
+    NatSG:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: "Security group para NAT instance"
+        VpcId: !Ref VPC
+        SecurityGroupIngress:
+          - IpProtocol: -1
+            SourceSecurityGroupId: !Ref LambdaSG
+        SecurityGroupEgress:
+          - IpProtocol: -1
+            CidrIp: 0.0.0.0/0
+
+    # ---------- EC2 NAT ----------
+    NATInstance:
+      Type: AWS::EC2::Instance
+      Properties:
+        ImageId: !Ref EC2AmiId       # podés usar una AMI de Amazon Linux 2
+        InstanceType: t3.micro
+        SubnetId: !Ref PublicSubnet
+        SourceDestCheck: false       # MUY IMPORTANTE para NAT
+        SecurityGroupIds:
+          - !Ref NatSG
+        KeyName: !Ref EC2KeyPair
+        Tags:
+          - Key: Name
+            Value: NatInstance
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            # Habilitar IP forwarding
+            sysctl -w net.ipv4.ip_forward=1
+            sed -i '/net.ipv4.ip_forward/d' /etc/sysctl.conf
+            echo "net.ipv4.ip_forward = 1" >> /etc/sysctl.conf
+
+            # Instalar iptables-services (para persistir reglas)
+            yum install -y iptables-services
+
+            # Limpiar reglas viejas
+            iptables -F
+            iptables -t nat -F
+
+            # NAT: todo lo que sale por la interfaz pública se mascara
+            iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+
+            # Guardar reglas
+            service iptables save
+
+            # Habilitar iptables y aplicar reglas al arranque
+            systemctl enable iptables
+            systemctl start iptables
+
+    NATEIP:
+      Type: AWS::EC2::EIP
+      Properties:
+        InstanceId: !Ref NATInstance
+
+    # ---------- DynamoDB ----------
+    ProductsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: Products
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: stock_number
+            AttributeType: S
+        KeySchema:
+          - AttributeName: stock_number
+            KeyType: HASH
+
+    # ---------- IAM Role Lambdas ----------
+    LambdaExecutionRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service:
+                  - lambda.amazonaws.com
+              Action: sts:AssumeRole
+        ManagedPolicyArns:
+          - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+          - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        Policies:
+          - PolicyName: DynamoAccess
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action:
+                    - dynamodb:GetItem
+                    - dynamodb:PutItem
+                    - dynamodb:UpdateItem
+                    - dynamodb:Query
+                    - dynamodb:Scan
+                    - dynamodb:BatchWriteItem
+                  Resource: !GetAtt ProductsTable.Arn
+                - Effect: Allow
+                  Action:
+                    - s3:ListBucket
+                  Resource:
+                    - arn:aws:s3:::vedisa-vehiculos
+                - Effect: Allow
+                  Action:
+                    - s3:GetObject
+                    - s3:PutObject
+                  Resource: 
+                    - arn:aws:s3:::vedisa-vehiculos/*
+          - !If
+            - ShouldDeployLambdas
+            - PolicyName: InvokeChainedLambdas
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Effect: Allow
+                    Action:
+                      - lambda:InvokeFunction
+                    Resource:
+                      - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaAutoRed"
+                      - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaRainworx"
+                      - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaProcessCsv"
+            - !Ref "AWS::NoValue"
+    
+    # ---------- ECR Repositories ----------
+    EcrRepoGlo3d:
+      Type: AWS::ECR::Repository
+      Properties:
+        RepositoryName: lambda1-glo3d
+        ImageScanningConfiguration:
+          ScanOnPush: true
+        ImageTagMutability: MUTABLE
+
+    EcrRepoAutored:
+      Type: AWS::ECR::Repository
+      Properties:
+        RepositoryName: lambda2-autored
+        ImageScanningConfiguration:
+          ScanOnPush: true
+        ImageTagMutability: MUTABLE
+
+    EcrRepoRainworx:
+      Type: AWS::ECR::Repository
+      Properties:
+        RepositoryName: lambda3-rainworx
+        ImageScanningConfiguration:
+          ScanOnPush: true
+        ImageTagMutability: MUTABLE
+
+    EcrRepoProcessCsv:
+      Type: AWS::ECR::Repository
+      Properties:
+        RepositoryName: lambda4-process-csv
+        ImageScanningConfiguration:
+          ScanOnPush: true
+        ImageTagMutability: MUTABLE
+
+
+    # ---------- Lambdas con Docker Image ----------
+    LambdaGlo3d:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Lambda::Function
+      Properties:
+        FunctionName: LambdaGlo3d
+        PackageType: Image
+        Code:
+          ImageUri: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/lambda1-glo3d:latest"
+        Role: !GetAtt LambdaExecutionRole.Arn
+        Timeout: 60          # <--- agrega esto (segundos)
+        MemorySize: 256 
+        VpcConfig:
+          SubnetIds:
+            - !Ref PrivateSubnet
+          SecurityGroupIds:
+            - !Ref LambdaSG
+        Environment:
+          Variables:
+            PRODUCTS_TABLE: !Ref ProductsTable
+            AUTORED_FUNCTION_NAME: !Ref LambdaAutoRed
+      
+
+
+    LambdaAutoRed:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Lambda::Function
+      Properties:
+        FunctionName: LambdaAutoRed
+        PackageType: Image
+        Code:
+          ImageUri: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/lambda2-autored:latest"
+        Role: !GetAtt LambdaExecutionRole.Arn
+        Timeout: 60          # <--- agrega esto (segundos)
+        MemorySize: 256 
+        VpcConfig:
+          SubnetIds:
+            - !Ref PrivateSubnet
+          SecurityGroupIds:
+            - !Ref LambdaSG
+        Environment:
+          Variables:
+            PRODUCTS_TABLE: !Ref ProductsTable
+            PROCESS_FUNCTION_NAME: !Ref LambdaProcessCsv
+      
+    LambdaProcessCsv:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Lambda::Function
+      Properties:
+        FunctionName: LambdaProcessCsv
+        PackageType: Image
+        Code:
+          ImageUri: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/lambda4-process-csv:latest"
+        Role: !GetAtt LambdaExecutionRole.Arn
+        Timeout: 60          # <--- agrega esto (segundos)
+        MemorySize: 256 
+        VpcConfig:
+          SubnetIds:  
+            - !Ref PrivateSubnet
+          SecurityGroupIds:
+            - !Ref LambdaSG
+        Environment:
+          Variables:
+            PRODUCTS_TABLE: !Ref ProductsTable
+            RAINWORX_FUNCTION_NAME: !Ref LambdaRainworx
+
+
+    LambdaRainworx:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Lambda::Function
+      Properties:
+        FunctionName: LambdaRainworx
+        PackageType: Image
+        Code:
+          ImageUri: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/lambda3-rainworx:latest"
+        Role: !GetAtt LambdaExecutionRole.Arn
+        Timeout: 900          # <--- agrega esto (segundos)
+        MemorySize: 256 
+        VpcConfig:
+          SubnetIds:  
+            - !Ref PrivateSubnet
+          SecurityGroupIds:
+            - !Ref LambdaSG
+        Environment:
+          Variables:
+            PRODUCTS_TABLE: !Ref ProductsTable
+      
+    
+    #----------- Code Build Role -----------
+    CodeBuildExecutionRole:
+      Type: AWS::IAM::Role
+      Properties:
+        RoleName: CodeBuild-3Lambdas-Role
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: codebuild.amazonaws.com
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: CodeBuildPermissions
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                # Logs
+                - Effect: Allow
+                  Action:
+                    - logs:CreateLogGroup
+                    - logs:CreateLogStream
+                    - logs:PutLogEvents
+                  Resource: "*"
+                # ECR login y push
+                - Effect: Allow
+                  Action:
+                    - ecr:GetAuthorizationToken
+                  Resource: "*"
+                - Effect: Allow
+                  Action:
+                    - ecr:BatchCheckLayerAvailability
+                    - ecr:InitiateLayerUpload
+                    - ecr:UploadLayerPart
+                    - ecr:CompleteLayerUpload
+                    - ecr:PutImage
+                  Resource: "*"
+                # Update de las Lambdas
+                - Effect: Allow
+                  Action:
+                    - lambda:UpdateFunctionCode
+                  Resource:
+                    - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaGlo3d"
+                    - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaAutoRed"
+                    - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaRainworx"
+                    - !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:LambdaProcessCsv"
+                - Effect: Allow
+                  Action:
+                    - codeconnections:GetConnection
+                    - codeconnections:ListConnections
+                  Resource: "*"
+
+                - Effect: Allow
+                  Action:
+                    - codeconnections:UseConnection
+                    - codestar-connections:UseConnection
+                    - codeconnections:GetConnectionToken
+                  Resource:
+                    - "*"
+    #----------- Code Build Project -----------
+    CodeBuildProject3Lambdas:
+      Type: AWS::CodeBuild::Project
+      Properties:
+        Name: "build-3-lambdas"
+        ServiceRole: !GetAtt CodeBuildExecutionRole.Arn
+        Source:
+          Type: GITHUB
+          Location: "https://github.com/Maidana-dev/flow-processing-app.git"  # cámbialo
+          BuildSpec: "buildspec.yml"   # en la raíz del repo
+        Artifacts:
+          Type: NO_ARTIFACTS
+        Environment:
+          Type: LINUX_CONTAINER
+          ComputeType: BUILD_GENERAL1_SMALL
+          Image: aws/codebuild/standard:5.0
+          PrivilegedMode: true          # NECESARIO para usar Docker
+          EnvironmentVariables:
+            - Name: AWS_ACCOUNT_ID
+              Value: !Ref AWS::AccountId
+            - Name: AWS_DEFAULT_REGION
+              Value: !Ref AWS::Region
+            - Name: IMAGE_REPO_NAME_GLO3D
+              Value: "lambda1-glo3d"   # nombre del repo en ECR
+            - Name: IMAGE_REPO_NAME_AUTORED
+              Value: "lambda2-autored"
+            - Name: IMAGE_REPO_NAME_RAINWORX
+              Value: "lambda3-rainworx"
+            - Name: IMAGE_REPO_NAME_PROCESS_CSV
+              Value: "lambda4-process-csv"
+            - Name: LAMBDA_FUNCTION_NAME_GLO3D
+              Value: "LambdaGlo3d"
+            - Name: LAMBDA_FUNCTION_NAME_AUTORED
+              Value: "LambdaAutoRed"
+            - Name: LAMBDA_FUNCTION_NAME_RAINWORX
+              Value: "LambdaRainworx"
+            - Name: LAMBDA_FUNCTION_NAME_PROCESS_CSV
+              Value: "LambdaProcessCsv"
+        TimeoutInMinutes: 30
+        #Triggers:
+        #  Webhook: true
+        #  FilterGroups:
+        #    - - Type: EVENT
+        #        Pattern: PUSH
+        #      - Type: HEAD_REF
+        #        Pattern: ^refs/heads/main$
+
+
+  # ---------- EventBridge Rule (1 hora) ----------
+    HourlyScheduleRule:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Events::Rule
+      Properties:
+        ScheduleExpression: "rate(1 hour)"
+        Targets:
+          - Id: LambdaGlo3dTarget
+            Arn: !GetAtt LambdaGlo3d.Arn
+
+    LambdaPermissionGlo3d:
+      Condition: ShouldDeployLambdas
+      Type: AWS::Lambda::Permission
+      Properties:
+        Action: lambda:InvokeFunction
+        FunctionName: !Ref LambdaGlo3d
+        Principal: events.amazonaws.com
+        SourceArn: !GetAtt HourlyScheduleRule.Arn
+
