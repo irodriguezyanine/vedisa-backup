@@ -6,10 +6,20 @@ from boto3.dynamodb.conditions import Attr
 
 URL = "https://app.autored.cl/api/v1/license_plate_data"
 URL_PRICE = "https://app.autored.cl/api/v1/suggested_price"
+NEW_ENDPOINT = "https://app.autored.cl/api/v2/Vehicles/info"
+AUTH_LINK  = "https://app.autored.cl/api/v2/auth/login"
 
 HEADERS = {
     "token": "88SSanhPeRjaKTAw4Bcq",  # <-- poné tu token real
     "email": "irodriguez@vedisaremates.cl",  # <-- poné tu email real
+}
+HEADERS_JSON = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+PAYLOAD = {
+    "password": HEADERS["token"],
+    "email": HEADERS["email"],  # <-- poné tu email real
 }
 
 DYNAMO_TABLE_NAME =  os.environ.get("PRODUCTS_TABLE")  # misma tabla donde guardaste los productos de Glo3D
@@ -32,6 +42,16 @@ class AutoredAPI:
         self.token = token
         self.URL = url_license
         self.URL_PRICE = url_price
+        self.HEADERS_JSON = HEADERS_JSON
+        self.PAYLOAD = PAYLOAD
+        self.AUTH_LINK = AUTH_LINK
+        self.NEW_ENDPOINT = NEW_ENDPOINT
+
+    def token_auth(self):
+        r = requests.post(self.AUTH_LINK, json=self.PAYLOAD, headers=self.HEADERS_JSON)
+        accessToken = r.json()["accessToken"]
+        return accessToken
+
 
 
     def update_session_headers(self):
@@ -52,6 +72,21 @@ class AutoredAPI:
             return response.json()
         else:
             return None
+
+    def get_info_motor(self, license_plate: str, token: str):
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json"
+
+        }
+        payload = {"licensePlate": license_plate}
+        r = requests.get(newEndpoint, headers=headers, params=payload)
+        if r.status_code == 200:
+            return r.json()
+        else:
+            return None
+
+
 
     def get_price(self, brand_id, model_id, version_id, request_id, year):
         files = {
@@ -157,6 +192,10 @@ class ProcessAutored:
             token=HEADERS["token"],
             url_license=URL,
             url_price=URL_PRICE,
+            headers_json=HEADERS_JSON,
+            auth_link=AUTH_LINK,
+            payload=PAYLOAD,
+            new_endpoint=NEW_ENDPOINT
         )
 
     def process(self, limit: int | None = None):
@@ -176,6 +215,7 @@ class ProcessAutored:
 
         self.api.update_session_headers()
 
+
         contador = 0
         for item in items:
             contador += 1
@@ -194,19 +234,31 @@ class ProcessAutored:
 
             # 1) get_info
             info = self.api.get_info(license_plate)
+            token = self.token_auth()
+            info_motor = self.api.get_info_motor(license_plate, token)
+            if info_motor:
+                updates["NRO MOTOR"] = info_motor["engine_number"]
+                updates["COMBUSTIBLE"] = info_motor["fuel_type"]
+                updates["PATENTE"] = info_motor["license_plate"]
+                updates["model_image"] = info_motor["model_image"]
+                updates["model_url"] = info_motor["model_url"]
+                updates["TRACCION"] = info_motor["traction"]
+                updates["TRANSMISION"] = info_motor["transmission"]
+                updates["VERSION"] = info_motor["version_name"]
+                updates["NRO VIN"] = info_motor["vin"]
+
             if info:
                 updates["brand_id"] = info.get("brand_id", "")
                 updates["model_id"] = info.get("model_id", "")
                 updates["version_id"] = info.get("version_id", "")
                 updates["request_id"] = info.get("request_id", "")
-                updates["brand_name"] = info.get("brand_name", "")
-                updates["color"] = info.get("color", "")
-                updates["cylinder_capacity"] = info.get("cylinder_capacity", "")
-                updates["model_name"] = info.get("model_name", "")
-                updates["original_model_name"] = info.get("original_model_name", "")
+                updates["MARCA"] = info.get("brand_name", "")
+                updates["COLOR"] = info.get("color", "")
+                updates["CILINDRADA"] = info.get("cylinder_capacity", "")
+                updates["MODELO"] = info.get("model_name", "")
                 updates["showName"] = info.get("showName", "")
-                updates["vehicle_type"] = info.get("vehicle_type", "")
-                updates["year"] = info.get("year", "")
+                updates["TIPO DE VEHICULO"] = info.get("vehicle_type", "")
+                updates["ANO"] = info.get("year", "")
 
                 # 2) get_price si tiene datos suficientes
                 brand_id = info.get("brand_id")
@@ -256,3 +308,4 @@ def lambda_handler(event, context):
     InvocationType="Event",
     Payload=json.dumps({"source": "autored"}).encode("utf-8")
     )
+

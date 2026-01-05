@@ -440,7 +440,7 @@
         ServiceRole: !GetAtt CodeBuildExecutionRole.Arn
         Source:
           Type: GITHUB
-          Location: "https://github.com/Maidana-dev/flow-processing-app.git"  # cámbialo
+          Location: "https://github.com/Tonsound/vedisa.git"  # cámbialo
           BuildSpec: "buildspec.yml"   # en la raíz del repo
         Artifacts:
           Type: NO_ARTIFACTS

@@ -13,6 +13,7 @@ RAINWORX_LAMBDA = os.environ.get("RAINWORX_FUNCTION_NAME")
 
 #---------- vars environment -----
 PRODUCTS_TABLE = os.environ.get("PRODUCTS_TABLE")
+
 PROCESSED_BUCKET = "vedisa-vehiculos"
 PREFIX = ""
 
@@ -59,9 +60,6 @@ class CsvProcessor:
 
         limpio["processed_2"] = True
         return limpio
-    
-    
-
 
 
 class DynamoDBHandler:
