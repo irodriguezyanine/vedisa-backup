@@ -442,6 +442,9 @@
           Type: GITHUB
           Location: "https://github.com/Tonsound/vedisa.git"  # cámbialo
           BuildSpec: "buildspec.yml"   # en la raíz del repo
+          Auth:
+            Type: CODECONNECTIONS
+            Resource: arn:aws:codeconnections:us-east-1:782017371751:connection/23f8d2bd-f307-4f06-9da3-1f67bac358ca
         Artifacts:
           Type: NO_ARTIFACTS
         Environment:
@@ -471,13 +474,11 @@
             - Name: LAMBDA_FUNCTION_NAME_PROCESS_CSV
               Value: "LambdaProcessCsv"
         TimeoutInMinutes: 30
-        #Triggers:
-        #  Webhook: true
-        #  FilterGroups:
-        #    - - Type: EVENT
-        #        Pattern: PUSH
-        #      - Type: HEAD_REF
-        #        Pattern: ^refs/heads/main$
+        Triggers:
+          Webhook: true
+          FilterGroups:
+            - - Type: EVENT
+                Pattern: PUSH
 
 
   # ---------- EventBridge Rule (1 hora) ----------
