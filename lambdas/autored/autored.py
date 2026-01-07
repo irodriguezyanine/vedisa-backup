@@ -239,7 +239,7 @@ class ProcessAutored:
             #get new info
             info_motor = self.api.get_info_motor(license_plate, token)
             if info_motor:
-                updates["NRO MOTOR"] = info_motor["engine_number"]
+                updates["NRO_MOTOR"] = info_motor["engine_number"]
                 updates["COMBUSTIBLE"] = info_motor["fuel_type"]
                 updates["PATENTE"] = info_motor["license_plate"]
                 updates["model_image"] = info_motor["model_image"]
@@ -247,7 +247,7 @@ class ProcessAutored:
                 updates["TRACCION"] = info_motor["traction"]
                 updates["TRANSMISION"] = info_motor["transmission"]
                 updates["VERSION"] = info_motor["version_name"]
-                updates["NRO VIN"] = info_motor["vin"]
+                updates["NRO_VIN"] = info_motor["vin"]
 
             if info:
                 updates["brand_id"] = info.get("brand_id", "")
@@ -259,7 +259,7 @@ class ProcessAutored:
                 updates["CILINDRADA"] = info.get("cylinder_capacity", "")
                 updates["MODELO"] = info.get("model_name", "")
                 updates["showName"] = info.get("showName", "")
-                updates["TIPO DE VEHICULO"] = info.get("vehicle_type", "")
+                updates["TIPO_DE_VEHICULO"] = info.get("vehicle_type", "")
                 updates["ANO"] = info.get("year", "")
 
                 # 2) get_price si tiene datos suficientes
