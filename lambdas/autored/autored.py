@@ -235,7 +235,7 @@ class ProcessAutored:
 
             # 1) get_info
             info = self.api.get_info(license_plate)
-            token = self.token_auth()
+            token = self.api.token_auth()
             #get new info
             info_motor = self.api.get_info_motor(license_plate, token)
             if info_motor:
