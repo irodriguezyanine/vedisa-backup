@@ -4,6 +4,8 @@ import boto3
 import os
 from boto3.dynamodb.conditions import Attr
 
+from Repos.mcp_server_test.services.charts_server.generate_runtime import auth_config
+
 URL = "https://app.autored.cl/api/v1/license_plate_data"
 URL_PRICE = "https://app.autored.cl/api/v1/suggested_price"
 NEW_ENDPOINT = "https://app.autored.cl/api/v2/Vehicles/info"
@@ -36,16 +38,16 @@ class AutoredAPI:
     Representa la conexión con la API de Autored para obtener información de vehículos.
     """
 
-    def __init__(self, email, token, url_license, url_price):
+    def __init__(self, email, token, url_license, url_price, headers_json, payload, auth_link, new_endpoint):
         self.session = requests.Session()
         self.email = email
         self.token = token
         self.URL = url_license
         self.URL_PRICE = url_price
-        self.HEADERS_JSON = HEADERS_JSON
-        self.PAYLOAD = PAYLOAD
-        self.AUTH_LINK = AUTH_LINK
-        self.NEW_ENDPOINT = NEW_ENDPOINT
+        self.HEADERS_JSON = headers_json
+        self.PAYLOAD = payload
+        self.AUTH_LINK = auth_link
+        self.NEW_ENDPOINT = new_endpoint
 
     def token_auth(self):
         r = requests.post(self.AUTH_LINK, json=self.PAYLOAD, headers=self.HEADERS_JSON)
