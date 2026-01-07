@@ -81,7 +81,7 @@ class AutoredAPI:
 
         }
         payload = {"licensePlate": license_plate}
-        r = requests.get(newEndpoint, headers=headers, params=payload)
+        r = requests.get(self.NEW_ENDPOINT, headers=headers, params=payload)
         if r.status_code == 200:
             return r.json()
         else:
