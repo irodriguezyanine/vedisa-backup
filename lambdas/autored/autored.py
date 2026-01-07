@@ -4,7 +4,6 @@ import boto3
 import os
 from boto3.dynamodb.conditions import Attr
 
-from Repos.mcp_server_test.services.charts_server.generate_runtime import auth_config
 
 URL = "https://app.autored.cl/api/v1/license_plate_data"
 URL_PRICE = "https://app.autored.cl/api/v1/suggested_price"
