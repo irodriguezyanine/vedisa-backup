@@ -33,7 +33,7 @@ class RainworxRepository:
         
     def get_items(self, limit: int = 10)-> list[dict]:
         filter_expr = (
-        Attr("processed").eq(True) & Attr("processed_2").eq(True) &
+        Attr("processed").eq(True) &
         (Attr("uploaded_to_web").not_exists() | Attr("uploaded_to_web").eq(False))
         )
 

@@ -292,6 +292,7 @@ class ProcessAutored:
                 print(f"Item {stock_number} actualizado y marcado como processed=True.")
             else:
                 # Podés decidir si igual lo marcás como processed=True para no reintentar
+                self.repo.update_item_with_processed_flag(stock_number=stock_number, updates={})
                 print(f"Item {stock_number} sin updates. Podés decidir si lo marcás o no como procesado.")
 
 
