@@ -66,13 +66,34 @@ class DynamoDBHandler:
     def __init__(self, dynamo_resource):
         self.table = dynamo_resource.Table(PRODUCTS_TABLE)
 
+    def replace_inner_spaces(self, text: str):
+        stripped = text.strip()
+        if not stripped:
+            return text
+
+        replaced = stripped.replace(" ", "_")
+
+        start = len(text) - len(text.lstrip())
+        end = len(text) - len(text.rstrip())
+
+        return " " * start + replaced + " " * end
+
+
+    def normalizar_placeholder(self, nombre: str):
+        # Replace ONLY inner spaces with _
+        limpio = self.replace_inner_spaces(nombre)
+
+        # Remove leading/trailing spaces AFTER replacement
+        limpio = limpio.strip()
+
+        # Keep only alphanumeric and _
+        limpio = ''.join(c for c in limpio if c.isalnum() or c == "_")
+
+        return limpio.upper()
+
     def actualizar_por_patente(self, patente: str, campos: dict):
-        """
-        Hace un update dinámico: SET campo1 = :campo1, campo2 = :campo2, ...
-        sin tocar otros atributos.
-        """
         if not campos:
-            return  # nada que actualizar
+            return
 
         expr_names = {}
         expr_values = {}
@@ -80,24 +101,20 @@ class DynamoDBHandler:
 
         for k, v in campos.items():
             placeholder = self.normalizar_placeholder(k)
-            expr_names[f"#{placeholder}"] = k
+
+            expr_names[f"#{placeholder}"] = k  # original attribute name in DynamoDB
             expr_values[f":{placeholder}"] = v
             set_expr_parts.append(f"#{placeholder} = :{placeholder}")
+
         set_expr = ", ".join(set_expr_parts)
 
         self.table.update_item(
-            Key={"stock_number": patente},  # 👈 adapta al nombre real de tu PK
+            Key={"stock_number": patente},
             UpdateExpression=f"SET {set_expr}",
             ExpressionAttributeNames=expr_names,
             ExpressionAttributeValues=expr_values,
         )
 
-    def normalizar_placeholder(self, nombre):
-        # Reemplazar espacios y caracteres raros por guiones bajos
-        limpio = nombre.strip().replace(" ", "_")
-        limpio = ''.join(c for c in limpio if c.isalnum() or c == "_")
-        return limpio.upper()
-    
 def lambda_handler(event, context):
     get_processor = CsvProcessor(PROCESSED_BUCKET, PREFIX)
     file_key = get_processor.get_last_file()

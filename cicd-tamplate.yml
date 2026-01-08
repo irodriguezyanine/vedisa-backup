@@ -486,7 +486,7 @@
       Condition: ShouldDeployLambdas
       Type: AWS::Events::Rule
       Properties:
-        ScheduleExpression: "rate(1 hour)"
+        ScheduleExpression: "rate(20 minutes)"
         Targets:
           - Id: LambdaGlo3dTarget
             Arn: !GetAtt LambdaGlo3d.Arn
