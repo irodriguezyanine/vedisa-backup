@@ -6,25 +6,42 @@ import io
 import boto3
 import ast
 from boto3.dynamodb.conditions import Attr
+from decimal import Decimal
+
+# ---------- helpers ----------------
+
+def everything_to_string(obj):
+    """Recursively convert ANY object to strings (Rainworx-safe)."""
+    if isinstance(obj, dict):
+        return {k: everything_to_string(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [everything_to_string(v) for v in obj]
+    if obj is None:
+        return ""
+    if isinstance(obj, bool):
+        return "true" if obj else "false"
+    if isinstance(obj, (int, float, Decimal)):
+        return str(obj)
+    return str(obj)
 
 
 # ---------- config Rainworx ----------------
 
-base_url = "https://www.vehiculoschocados.cl"
-url = f"{base_url}/api/listing"
+BASE_URL = "https://www.vehiculoschocados.cl"
+LISTING_URL = f"{BASE_URL}/api/listing"
 
-username = "vedisaremates"
-password = "vedisa8620"
+USERNAME = "vedisaremates"
+PASSWORD = "vedisa8620"
 
 
 # ---------- config DynamoDB -----------------
 
 dynamo = boto3.resource("dynamodb", region_name="us-east-1")
-table_name = os.environ.get("PRODUCTS_TABLE")
-table = dynamo.Table(table_name)
+TABLE_NAME = os.environ.get("PRODUCTS_TABLE")
+table = dynamo.Table(TABLE_NAME)
 
 
-
+# ---------- Repository ----------------------
 
 class RainworxRepository:
     def __init__(self, table_dynamo):
@@ -36,27 +53,27 @@ class RainworxRepository:
             & (Attr("uploaded_to_web").not_exists() | Attr("uploaded_to_web").eq(False))
         )
 
-        items: List[Dict] = []
-        last_evaluated_key: Optional[Dict] = None
+        items = []
+        last_key = None
 
         while len(items) < limit:
-            scan_kwargs = {
+            params = {
                 "FilterExpression": filter_expr,
                 "Limit": 20,
             }
-            if last_evaluated_key:
-                scan_kwargs["ExclusiveStartKey"] = last_evaluated_key
+            if last_key:
+                params["ExclusiveStartKey"] = last_key
 
-            response = self.table.scan(**scan_kwargs)
-            items.extend(response.get("Items", []))
-            last_evaluated_key = response.get("LastEvaluatedKey")
+            resp = self.table.scan(**params)
+            items.extend(resp.get("Items", []))
+            last_key = resp.get("LastEvaluatedKey")
 
-            if not last_evaluated_key:
+            if not last_key:
                 break
 
         return items[:limit]
 
-    def put_flag_uploaded(self, stock_number: str):
+    def mark_uploaded(self, stock_number: str):
         self.table.update_item(
             Key={"stock_number": stock_number},
             UpdateExpression="SET uploaded_to_web = :v",
@@ -64,79 +81,56 @@ class RainworxRepository:
         )
 
 
-class Rainworx_API:
-    def __init__(self, URL: str, username: str, password: str):
-        self.base_url = URL
-        self.username = username
+# ---------- Rainworx API --------------------
+
+class RainworxAPI:
+    def __init__(self):
         self.headers = {
-            "Authorization": f"RWX_BASIC {username}:{password}",
+            "Authorization": f"RWX_BASIC {USERNAME}:{PASSWORD}",
             "Content-Type": "application/json; charset=utf-8",
-            "Host": "vehiculoschocados.cl",
             "User-Agent": "Mozilla/5.0",
+            "Host": "vehiculoschocados.cl",
         }
         self.media_headers = {
-            "Authorization": f"RWX_BASIC {username}:{password}",
+            "Authorization": f"RWX_BASIC {USERNAME}:{PASSWORD}",
             "User-Agent": "Mozilla/5.0",
         }
-
 
     def build_payload_from_item(self, item: dict) -> dict:
         fields = item.get("fields", {})
 
-        # Base / root-level fields
-        stock_number = item.get("stock_number", "")
-        title = item.get("showName", "Sin Título")
-        subtitle = item.get("showName", "")
-        description = item.get("Description", "")
-
-        # Price shown in description (comes from fields.price)
-        price_reference = fields.get("price", 0)
+        price_reference = str(fields.get("price", "0"))
+        title = item.get("showName", "Sin título")
 
         items_payload = {
             "CategoryID": "173261",
-            "StoreID": "",
             "EventID": "09693516",
             "ListingType": "Auction",
             "Currency": "CLP",
-            "LineageString": "Category D",
             "SaveAsDraft": "true",
-            "LotNumber": stock_number,
+            "LotNumber": item.get("stock_number", ""),
             "Title": title,
-            "Subtitle": subtitle,
-            "Description": f"""
-                <p>{title}</p></br>
-                <div style="background:#ffe9b3;padding:10px 15px;border-radius:8px;
-                            font-size:20px;font-weight:bold;color:#c0392b;
-                            text-align:center;border:2px solid #f39c12;">
-                    Precio Referencial Publicación: ${price_reference}
-                </div>
-                </br></br>{description}
-            """,
+            "Subtitle": title,
             "Price": "1",
             "IsTaxable": "True",
             "AllCategories": "50,27,9,173261",
+            "Description": f"""
+                <p>{title}</p><br/>
+                <div style="background:#ffe9b3;padding:10px;border-radius:8px;
+                font-size:20px;font-weight:bold;color:#c0392b;text-align:center;">
+                Precio Referencial Publicación: ${price_reference}
+                </div>
+            """,
         }
 
-        # Rainworx ⇐ DynamoDB equivalency
         FIELD_MAP = {
-            "ReservePrice": ("fields", "price_second", 0),
+            "ReservePrice": ("fields", "price_second", ""),
             "COMBUSTIBLE": ("item", "fuelTypeName", ""),
             "CILINDRADA": ("item", "cylinder_capacity", ""),
-
             "VERSION": ("fields", "ver", ""),
-            "UNICO PROPIETARIO": ("fields", "unico_propietario", False),
-            "UBICACION": ("fields", "ubi", ""),
             "TRANSMISION": ("fields", "transmission", ""),
             "TRACCION": ("fields", "drive_type", ""),
             "TIPO DE VEHICULO": ("fields", "trim", ""),
-            "SINIESTRO": ("fields", "n°s", ""),
-            "SEGURO OBLIGATORIO VENCE": ("fields", "vso", ""),
-            "RUT PROPIETARIO ANTERIOR": ("fields", "rpa", ""),
-            "REV TECNICA O HOMOLOGACION VENCE": ("fields", "vrt", ""),
-            "PRUEBA BASICA MOTOR": ("fields", "pdm", ""),
-            "PRUEBA BASICA DESPLAZAMIENTO": ("fields", "pdd", ""),
-            "PERMISO DE CIRCULACION VENCE": ("fields", "vpc", ""),
-
             "PATENTE": ("item", "license_plate", ""),
             "NRO VIN": ("item", "vin", ""),
             "NRO MOTOR": ("item", "engine_number", ""),
@@ -144,134 +138,124 @@ class Rainworx_API:
             "MARCA": ("item", "brand_name", ""),
             "COLOR": ("item", "color", ""),
             "ANO": ("item", "year", ""),
-
-            "NRO SERIE": ("fields", "nds", ""),
-            "NRO CHASIS": ("fields", "n_de_chasis", ""),
-            "NOMBRE PROPIETARIO ANTERIOR": ("fields", "npa", ""),
-            "MULTAS DE TRANSITO": ("fields", "mul", ""),
-            "LLAVES": ("fields", "lla", False),
-            "KILOMETRAJE": ("fields", "mileage", "0"),
-            "ESTADO AIRBAGS": ("fields", "eda", ""),
-            "ARO": ("fields", "aro", ""),
-            "TAG": ("fields", "tag", ""),
-            "Transportista": ("fields", "tra", ""),
-            "Taller": ("fields", "tal", ""),
         }
 
-        # Inject mapped fields
-        for rainworx_key, (source, key, default) in FIELD_MAP.items():
-            if source == "item":
-                value = item.get(key, default)
-            else:  # source == "fields"
-                value = fields.get(key, default)
+        for rw_key, (src, key, default) in FIELD_MAP.items():
+            value = item.get(key, default) if src == "item" else fields.get(key, default)
+            items_payload[rw_key] = value
 
-            items_payload[rainworx_key] = value
-
-        return {
+        payload = {
             "CultureUIName": "es",
             "CultureName": "es",
-            "FBOUserName": self.username,
-            "ActingUserName": self.username,
+            "FBOUserName": USERNAME,
+            "ActingUserName": USERNAME,
             "Items": items_payload,
             "Raw": None,
         }
 
-    def process_put_item(self, payload: dict) -> Tuple[Optional[str], bool]:
-        response = requests.post(url, headers=self.headers, data=json.dumps(payload))
+        return everything_to_string(payload)
 
-        if response.status_code == 201:
-            location = response.headers.get("Location")
-            if location:
-                return location.rstrip("/").split("/")[-1], False
-            return None, False
+    def create_listing(self, payload: dict) -> Tuple[Optional[str], bool]:
+        resp = requests.post(
+            LISTING_URL,
+            headers=self.headers,
+            data=json.dumps(payload),
+            timeout=30,
+        )
+
+        if resp.status_code == 201:
+            location = resp.headers.get("Location")
+            return location.rstrip("/").split("/")[-1], False if location else (None, False)
 
         try:
-            data = response.json()
-        except ValueError:
-            data = {}
+            data = resp.json()
+        except Exception:
+            return None, False
 
-        details = data.get("Details", [])
-        if any("LotNumber_Exists" in str(d) for d in details):
+        if any("LotNumber_Exists" in str(d) for d in data.get("Details", [])):
             return None, True
 
         return None, False
 
     def get_images(self, item: dict) -> list[str]:
-        images_item = item.get("gallery", {})
-        if isinstance(images_item, str):
-            images_item = ast.literal_eval(images_item)
+        gallery = item.get("gallery", {})
+        if isinstance(gallery, str):
+            gallery = ast.literal_eval(gallery)
 
         urls = []
-        for section in images_item.values():
+        for section in gallery.values():
             for img in section.get("image_url", []):
                 if img.get("url"):
                     urls.append(img["url"])
-
         return urls[:10]
 
-    def download_image(self, url_image: str, nro_image: int) -> Optional[str]:
-        response = requests.get(url_image, stream=True)
-        response.raise_for_status()
+    def upload_image(self, img_url: str, idx: int) -> Optional[str]:
+        r = requests.get(img_url, stream=True, timeout=30)
+        r.raise_for_status()
 
-        img_buffer = io.BytesIO(response.content)
-        files = {"MyFile": (f"image_{nro_image}.jpg", img_buffer)}
+        files = {"MyFile": (f"img_{idx}.jpg", io.BytesIO(r.content))}
         data = {"context": "UploadListingImage"}
 
-        upload_response = requests.post(
-            f"{base_url}/api/media",
+        up = requests.post(
+            f"{BASE_URL}/api/media",
             headers=self.media_headers,
             files=files,
             data=data,
         )
-        upload_response.raise_for_status()
+        up.raise_for_status()
 
-        media_list = upload_response.json()
-        return media_list[0].get("GUID") if media_list else None
+        res = up.json()
+        return res[0]["GUID"] if res else None
 
-    def asign_images_to_item(self, media_guid: str, listing_id: str, nro_image: int):
-        payload = {
+    def assign_image(self, listing_id: str, guid: str, idx: int):
+        payload = everything_to_string({
             "CultureUIName": "es",
             "CultureName": "es",
-            "FBOUserName": username,
-            "ActingUserName": username,
+            "FBOUserName": USERNAME,
+            "ActingUserName": USERNAME,
             "Items": {
                 "ListingID": listing_id,
-                f"media_guid_{media_guid}": media_guid,
-                f"media_ordr_{media_guid}": str(nro_image),
+                f"media_guid_{guid}": guid,
+                f"media_ordr_{guid}": str(idx),
             },
-        }
+        })
 
         requests.put(
-            f"{base_url}/api/listing",
+            LISTING_URL,
             headers={**self.media_headers, "Content-Type": "application/json"},
             data=json.dumps(payload),
         )
 
 
-def process_item():
+# ---------- Main process --------------------
+
+def process_items():
     repo = RainworxRepository(table)
-    api = Rainworx_API(url, username, password)
+    api = RainworxAPI()
 
     items = repo.get_items()
+
     for item in items:
-        stock_number = item.get("stock_number")
+        stock = item.get("stock_number")
         payload = api.build_payload_from_item(item)
 
-        listing_id, exists = api.process_put_item(payload)
+        listing_id, exists = api.create_listing(payload)
 
         if exists:
-            repo.put_flag_uploaded(stock_number)
+            repo.mark_uploaded(stock)
             continue
 
         if listing_id:
-            for idx, img_url in enumerate(api.get_images(item)):
-                guid = api.download_image(img_url, idx)
+            for idx, img in enumerate(api.get_images(item)):
+                guid = api.upload_image(img, idx)
                 if guid:
-                    api.asign_images_to_item(guid, listing_id, idx)
+                    api.assign_image(listing_id, guid, idx)
 
-        repo.put_flag_uploaded(stock_number)
+        repo.mark_uploaded(stock)
 
+
+# ---------- Lambda handler ------------------
 
 def lambda_handler(event, context):
-    process_item()
+    process_items()
     return {"status": "ok"}
