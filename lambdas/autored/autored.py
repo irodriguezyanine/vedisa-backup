@@ -9,6 +9,9 @@ URL_PRICE = "https://app.autored.cl/api/v1/suggested_price"
 NEW_ENDPOINT = "https://app.autored.cl/api/v2/Vehicles/info"
 AUTH_LINK  = "https://app.autored.cl/api/v2/auth/login"
 
+processInfo = False
+processMotor = False
+
 HEADERS = {
     "token": "88SSanhPeRjaKTAw4Bcq",  # <-- poné tu token real
     "email": "irodriguez@vedisaremates.cl",  # <-- poné tu email real
@@ -69,6 +72,7 @@ class AutoredAPI:
 
         print("get_info status:", response.status_code)
         if response.status_code == 200:
+            processInfo = True
             return response.json()
         else:
             return None
@@ -82,6 +86,7 @@ class AutoredAPI:
         payload = {"licensePlate": license_plate}
         r = requests.get(newEndpoint, headers=headers, params=payload)
         if r.status_code == 200:
+            processMotor = True
             return r.json()
         else:
             return None
@@ -294,7 +299,7 @@ class ProcessAutored:
 
             # 3) Actualizar en Dynamo y marcar processed=True
 
-            if len(updates) > 0:
+            if processInfo and processMotor:
                 self.repo.update_item_with_processed_flag(stock_number=stock_number, updates=updates)
                 print(f"Item {stock_number} actualizado y marcado como processed=True.")
             else:
