@@ -93,7 +93,7 @@ class Rainworx_API:
             marca: str, modelo: str, year: int, color: str, foto3d: str, cilindrada: int, tipo_vehiculo: str,
             ubicacion: str, transmision: str, traccion: str, rut_verificador: str,  rut_prop_ant: str, patente_verifier: str,
             nro_vin: str, nro_serie: str, nro_motor: str, nro_chasis: str, nombre_prop_ant: str, combustible: str, descripcion: str,
-            unico_propietario: bool) -> dict:
+            unico_propietario: bool, kilometraje: str, version: str, pbm: str, pbd: str, estado_airbags: str, mdt: str) -> dict:
         payload = {
         "CultureUIName": "es",
         "CultureName": "es",
@@ -152,8 +152,14 @@ class Rainworx_API:
             "NRO MOTOR": f"{nro_motor}",
             "NRO CHASIS": f"{nro_chasis}",
             "NOMBRE PROPIETARIO ANTERIOR": f"{nombre_prop_ant}",
-            "COMBUSTIBLE": f"{combustible}"
-            },
+            "COMBUSTIBLE": f"{combustible}",
+            "KILOMETRAJE":f"{kilometraje}",
+            "VERSION":f"{version}",
+            "PRUEBA BASICA MOTOR":f"{pbm}",
+            "PRUEBA BASICA DESPLAZAMIENTO":f"{pbd}",
+            "ESTADO AIRBAGS":f"{estado_airbags}",
+            "MULTAS DE TRANSITO":f"{mdt}",
+        },
 
             "Raw": None
         }
@@ -306,13 +312,19 @@ def proccess_item():
         nom_prop_ant = item.get("NOMBRE_PROPIETARIO_ANTERIOR", "Desconocido")
         combustible = item.get("COMBUSTIBLE", "Desconocido")
         descripcion = item.get("Description", "Sin descripción disponible.")
+        kilometraje= item.get("", "Sin descripción disponible.") # no lo veo en glo3d
+        version= str,
+        pbm= str,
+        pbd= item.get("pdm", "Sin descripción disponible.")
+        estado_airbags= str,
+        mdt= str
 
 
 
         payload = api_rainworx.build_payload(titulo, precio_publicacion, patente, subtitle, marca, modelo, year, color, foto3d,
                                             cilindrada, tipo_vehiculo, ubicacion, transmision, traccion, rut_verificador, rut_prop_ant, patente_verifier,
                                             nro_vin, nro_serie, nro_motor, nro_chasis, nom_prop_ant, combustible,
-                                            descripcion=descripcion, unico_propietario=prop_unic   )
+                                            descripcion=descripcion, unico_propietario=prop_unic, kilometraje, version, pbm, pbd, estado_airbags, mdt)
         
         api_rainworx.init_session()
         listing_id, already_exists = api_rainworx.process_put_item(payload)

@@ -1,314 +1,277 @@
-import json
+from typing import Dict, List, Optional, Tuple
 import requests
-import boto3
+import json
 import os
+import io
+import boto3
+import ast
 from boto3.dynamodb.conditions import Attr
 
 
-URL = "https://app.autored.cl/api/v1/license_plate_data"
-URL_PRICE = "https://app.autored.cl/api/v1/suggested_price"
-NEW_ENDPOINT = "https://app.autored.cl/api/v2/Vehicles/info"
-AUTH_LINK  = "https://app.autored.cl/api/v2/auth/login"
+# ---------- config Rainworx ----------------
 
-HEADERS = {
-    "token": "88SSanhPeRjaKTAw4Bcq",  # <-- poné tu token real
-    "email": "irodriguez@vedisaremates.cl",  # <-- poné tu email real
-}
-HEADERS_JSON = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-PAYLOAD = {
-    "password": HEADERS["token"],
-    "email": HEADERS["email"],  # <-- poné tu email real
-}
+base_url = "https://www.vehiculoschocados.cl"
+url = f"{base_url}/api/listing"
 
-DYNAMO_TABLE_NAME =  os.environ.get("PRODUCTS_TABLE")  # misma tabla donde guardaste los productos de Glo3D
+username = "vedisaremates"
+password = "vedisa8620"
 
 
-lambda_client = boto3.client("lambda")
-PROCESS_FUNCTION_NAME = os.environ["PROCESS_FUNCTION_NAME"]
+# ---------- config DynamoDB -----------------
 
-# -----------------------------
-# Autored API
-# -----------------------------
-class AutoredAPI:
-    """
-    Representa la conexión con la API de Autored para obtener información de vehículos.
-    """
-
-    def __init__(self, email, token, url_license, url_price, headers_json, payload, auth_link, new_endpoint):
-        self.session = requests.Session()
-        self.email = email
-        self.token = token
-        self.URL = url_license
-        self.URL_PRICE = url_price
-        self.HEADERS_JSON = headers_json
-        self.PAYLOAD = payload
-        self.AUTH_LINK = auth_link
-        self.NEW_ENDPOINT = new_endpoint
-
-    def token_auth(self):
-        r = requests.post(self.AUTH_LINK, json=self.PAYLOAD, headers=self.HEADERS_JSON)
-        accessToken = r.json()["accessToken"]
-        return accessToken
+dynamo = boto3.resource("dynamodb", region_name="us-east-1")
+table_name = os.environ.get("PRODUCTS_TABLE")
+table = dynamo.Table(table_name)
 
 
 
-    def update_session_headers(self):
-        self.session.headers.update({
-            "email": self.email,
-            "token": self.token,
-            "User-Agent": "GlueClient/1.0"
-        })
 
-    def get_info(self, license_plate: str):
-        files = {
-            'license_plate': (None, license_plate),
-        }
-        response = self.session.post(self.URL, files=files)
+class RainworxRepository:
+    def __init__(self, table_dynamo):
+        self.table = table_dynamo
 
-        print("get_info status:", response.status_code)
-        if response.status_code == 200:
-            return response.json()
-        else:
-            return None
+    def get_items(self, limit: int = 10) -> list[dict]:
+        filter_expr = (
+            Attr("processed").eq(True)
+            & (Attr("uploaded_to_web").not_exists() | Attr("uploaded_to_web").eq(False))
+        )
 
-    def get_info_motor(self, license_plate: str, token: str):
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json"
+        items: List[Dict] = []
+        last_evaluated_key: Optional[Dict] = None
 
-        }
-        payload = {"licensePlate": license_plate}
-        r = requests.get(self.NEW_ENDPOINT, headers=headers, params=payload)
-        if r.status_code == 200:
-            return r.json()
-        else:
-            return None
+        while len(items) < limit:
+            scan_kwargs = {
+                "FilterExpression": filter_expr,
+                "Limit": 20,
+            }
+            if last_evaluated_key:
+                scan_kwargs["ExclusiveStartKey"] = last_evaluated_key
 
+            response = self.table.scan(**scan_kwargs)
+            items.extend(response.get("Items", []))
+            last_evaluated_key = response.get("LastEvaluatedKey")
 
-
-    def get_price(self, brand_id, model_id, version_id, request_id, year):
-        files = {
-            'brand_id': (None, str(brand_id)),
-            'model_id': (None, str(model_id)),
-            'version_id': (None, str(version_id)),
-            'request_id': (None, str(request_id)),
-            'year': (None, str(year)),
-        }
-
-        response = self.session.post(self.URL_PRICE, files=files)
-
-        print("get_price status:", response.status_code)
-        if response.status_code == 200:
-            return response.json()
-        else:
-            return None
-
-
-# -----------------------------
-# Repositorio DynamoDB
-# -----------------------------
-class Glo3DDynamoRepository:
-    """
-    Maneja lectura/escritura de productos en DynamoDB.
-    """
-
-    def __init__(self, table_name: str = DYNAMO_TABLE_NAME):
-        dynamodb = boto3.resource("dynamodb")
-        self.table = dynamodb.Table(table_name)
-
-    def get_unprocessed_items(self, limit: int = 10):
-        """
-        Devuelve items que NO están procesados (processed=False o sin atributo).
-        Hace un scan con FilterExpression.
-        """
-        filter_expr = (Attr("processed").eq(False) | Attr("processed").not_exists())
-        params = {
-            "FilterExpression": filter_expr
-        }
-
-        items = []
-        while True:
-            resp = self.table.scan(**params)
-            items.extend(resp.get("Items", []))
-
-            if limit and len(items) >= limit:
-                items = items[:limit]
+            if not last_evaluated_key:
                 break
 
-            last_key = resp.get("LastEvaluatedKey")
-            if not last_key:
-                break
+        return items[:limit]
 
-            params["ExclusiveStartKey"] = last_key
-
-        return items
-
-    def update_item_with_processed_flag(self, stock_number: str, updates: dict):
-        """
-        Actualiza el item en Dynamo agregando/actualizando campos
-        y marcando processed=True.
-        """
-        update_expr_parts = []
-        expr_attr_values = {}
-        expr_attr_names = {}
-
-        # Campos a actualizar
-        for key, value in updates.items():
-            placeholder_name = f"#{key}"
-            placeholder_value = f":{key}"
-            update_expr_parts.append(f"{placeholder_name} = {placeholder_value}")
-            expr_attr_names[placeholder_name] = key
-            expr_attr_values[placeholder_value] = value
-
-        # bandera processed = True
-        update_expr_parts.append("#processed = :processed")
-        expr_attr_names["#processed"] = "processed"
-        expr_attr_values[":processed"] = True
-
-        update_expr = "SET " + ", ".join(update_expr_parts)
-
+    def put_flag_uploaded(self, stock_number: str):
         self.table.update_item(
-            Key={"stock_number": stock_number},  # asumimos que la PK de la tabla es 'id'
-            UpdateExpression=update_expr,
-            ExpressionAttributeNames=expr_attr_names,
-            ExpressionAttributeValues=expr_attr_values,
+            Key={"stock_number": stock_number},
+            UpdateExpression="SET uploaded_to_web = :v",
+            ExpressionAttributeValues={":v": True},
         )
 
 
-# -----------------------------
-# Proceso principal Autored
-# -----------------------------
-class ProcessAutored:
-    """
-    Procesa los productos de Dynamo contra la API de Autored, y actualiza Dynamo.
-    """
+class Rainworx_API:
+    def __init__(self, URL: str, username: str, password: str):
+        self.base_url = URL
+        self.username = username
+        self.headers = {
+            "Authorization": f"RWX_BASIC {username}:{password}",
+            "Content-Type": "application/json; charset=utf-8",
+            "Host": "vehiculoschocados.cl",
+            "User-Agent": "Mozilla/5.0",
+        }
+        self.media_headers = {
+            "Authorization": f"RWX_BASIC {username}:{password}",
+            "User-Agent": "Mozilla/5.0",
+        }
 
-    def __init__(self, repo: Glo3DDynamoRepository):
-        self.repo = repo
-        self.api = AutoredAPI(
-            email=HEADERS["email"],
-            token=HEADERS["token"],
-            url_license=URL,
-            url_price=URL_PRICE,
-            headers_json=HEADERS_JSON,
-            auth_link=AUTH_LINK,
-            payload=PAYLOAD,
-            new_endpoint=NEW_ENDPOINT
+
+    def build_payload_from_item(self, item: dict) -> dict:
+        fields = item.get("fields", {})
+
+        # Base / root-level fields
+        stock_number = item.get("stock_number", "")
+        title = item.get("showName", "Sin Título")
+        subtitle = item.get("showName", "")
+        description = item.get("Description", "")
+
+        # Price shown in description (comes from fields.price)
+        price_reference = fields.get("price", 0)
+
+        items_payload = {
+            "CategoryID": "173261",
+            "StoreID": "",
+            "EventID": "09693516",
+            "ListingType": "Auction",
+            "Currency": "CLP",
+            "LineageString": "Category D",
+            "SaveAsDraft": "true",
+            "LotNumber": stock_number,
+            "Title": title,
+            "Subtitle": subtitle,
+            "Description": f"""
+                <p>{title}</p></br>
+                <div style="background:#ffe9b3;padding:10px 15px;border-radius:8px;
+                            font-size:20px;font-weight:bold;color:#c0392b;
+                            text-align:center;border:2px solid #f39c12;">
+                    Precio Referencial Publicación: ${price_reference}
+                </div>
+                </br></br>{description}
+            """,
+            "Price": "1",
+            "IsTaxable": "True",
+            "AllCategories": "50,27,9,173261",
+        }
+
+        # Rainworx ⇐ DynamoDB equivalency
+        FIELD_MAP = {
+            "ReservePrice": ("fields", "price_second", 0),
+            "COMBUSTIBLE": ("item", "fuelTypeName", ""),
+            "CILINDRADA": ("item", "cylinder_capacity", ""),
+
+            "VERSION": ("fields", "ver", ""),
+            "UNICO PROPIETARIO": ("fields", "unico_propietario", False),
+            "UBICACION": ("fields", "ubi", ""),
+            "TRANSMISION": ("fields", "transmission", ""),
+            "TRACCION": ("fields", "drive_type", ""),
+            "TIPO DE VEHICULO": ("fields", "trim", ""),
+            "SINIESTRO": ("fields", "n°s", ""),
+            "SEGURO OBLIGATORIO VENCE": ("fields", "vso", ""),
+            "RUT PROPIETARIO ANTERIOR": ("fields", "rpa", ""),
+            "REV TECNICA O HOMOLOGACION VENCE": ("fields", "vrt", ""),
+            "PRUEBA BASICA MOTOR": ("fields", "pdm", ""),
+            "PRUEBA BASICA DESPLAZAMIENTO": ("fields", "pdd", ""),
+            "PERMISO DE CIRCULACION VENCE": ("fields", "vpc", ""),
+
+            "PATENTE": ("item", "license_plate", ""),
+            "NRO VIN": ("item", "vin", ""),
+            "NRO MOTOR": ("item", "engine_number", ""),
+            "MODELO": ("item", "model_name", ""),
+            "MARCA": ("item", "brand_name", ""),
+            "COLOR": ("item", "color", ""),
+            "ANO": ("item", "year", ""),
+
+            "NRO SERIE": ("fields", "nds", ""),
+            "NRO CHASIS": ("fields", "n_de_chasis", ""),
+            "NOMBRE PROPIETARIO ANTERIOR": ("fields", "npa", ""),
+            "MULTAS DE TRANSITO": ("fields", "mul", ""),
+            "LLAVES": ("fields", "lla", False),
+            "KILOMETRAJE": ("fields", "mileage", "0"),
+            "ESTADO AIRBAGS": ("fields", "eda", ""),
+            "ARO": ("fields", "aro", ""),
+            "TAG": ("fields", "tag", ""),
+            "Transportista": ("fields", "tra", ""),
+            "Taller": ("fields", "tal", ""),
+        }
+
+        # Inject mapped fields
+        for rainworx_key, (source, key, default) in FIELD_MAP.items():
+            if source == "item":
+                value = item.get(key, default)
+            else:  # source == "fields"
+                value = fields.get(key, default)
+
+            items_payload[rainworx_key] = value
+
+        return {
+            "CultureUIName": "es",
+            "CultureName": "es",
+            "FBOUserName": self.username,
+            "ActingUserName": self.username,
+            "Items": items_payload,
+            "Raw": None,
+        }
+
+    def process_put_item(self, payload: dict) -> Tuple[Optional[str], bool]:
+        response = requests.post(url, headers=self.headers, data=json.dumps(payload))
+
+        if response.status_code == 201:
+            location = response.headers.get("Location")
+            if location:
+                return location.rstrip("/").split("/")[-1], False
+            return None, False
+
+        try:
+            data = response.json()
+        except ValueError:
+            data = {}
+
+        details = data.get("Details", [])
+        if any("LotNumber_Exists" in str(d) for d in details):
+            return None, True
+
+        return None, False
+
+    def get_images(self, item: dict) -> list[str]:
+        images_item = item.get("gallery", {})
+        if isinstance(images_item, str):
+            images_item = ast.literal_eval(images_item)
+
+        urls = []
+        for section in images_item.values():
+            for img in section.get("image_url", []):
+                if img.get("url"):
+                    urls.append(img["url"])
+
+        return urls[:10]
+
+    def download_image(self, url_image: str, nro_image: int) -> Optional[str]:
+        response = requests.get(url_image, stream=True)
+        response.raise_for_status()
+
+        img_buffer = io.BytesIO(response.content)
+        files = {"MyFile": (f"image_{nro_image}.jpg", img_buffer)}
+        data = {"context": "UploadListingImage"}
+
+        upload_response = requests.post(
+            f"{base_url}/api/media",
+            headers=self.media_headers,
+            files=files,
+            data=data,
+        )
+        upload_response.raise_for_status()
+
+        media_list = upload_response.json()
+        return media_list[0].get("GUID") if media_list else None
+
+    def asign_images_to_item(self, media_guid: str, listing_id: str, nro_image: int):
+        payload = {
+            "CultureUIName": "es",
+            "CultureName": "es",
+            "FBOUserName": username,
+            "ActingUserName": username,
+            "Items": {
+                "ListingID": listing_id,
+                f"media_guid_{media_guid}": media_guid,
+                f"media_ordr_{media_guid}": str(nro_image),
+            },
+        }
+
+        requests.put(
+            f"{base_url}/api/listing",
+            headers={**self.media_headers, "Content-Type": "application/json"},
+            data=json.dumps(payload),
         )
 
-    def process(self, limit: int | None = None):
-        """
-        - Obtiene ítems NO procesados desde Dynamo.
-        - Para cada ítem:
-            - llama a get_info (por patente / stock_number)
-            - llama a get_price si tiene datos suficientes
-            - actualiza el item en Dynamo con los nuevos campos y marca processed=True
-        """
-        items = self.repo.get_unprocessed_items(limit=limit)
-        total = len(items)
-        print(f"Encontrados {total} items no procesados en Dynamo.")
 
-        if total == 0:
-            return
+def process_item():
+    repo = RainworxRepository(table)
+    api = Rainworx_API(url, username, password)
 
-        self.api.update_session_headers()
+    items = repo.get_items()
+    for item in items:
+        stock_number = item.get("stock_number")
+        payload = api.build_payload_from_item(item)
 
+        listing_id, exists = api.process_put_item(payload)
 
-        contador = 0
-        for item in items:
-            contador += 1
-            print(f"Procesando Auto {contador} de {total}")
+        if exists:
+            repo.put_flag_uploaded(stock_number)
+            continue
 
-            stock_number = str(item["stock_number"])  # clave primaria en Dynamo
-            license_plate = str(item.get("stock_number", "")).strip()
+        if listing_id:
+            for idx, img_url in enumerate(api.get_images(item)):
+                guid = api.download_image(img_url, idx)
+                if guid:
+                    api.asign_images_to_item(guid, listing_id, idx)
 
-            if not license_plate or license_plate.lower() in ("nan", "none"):
-                print(f"Saltando item {stock_number}: license_plate vacío o inválido.")
-                # Podrías opcionalmente marcarlo como processed=True para no volver a intentar.
-                continue
+        repo.put_flag_uploaded(stock_number)
 
 
-            updates = {}
-
-            # 1) get_info
-            info = self.api.get_info(license_plate)
-            token = self.api.token_auth()
-            #get new info
-            info_motor = self.api.get_info_motor(license_plate, token)
-            if info_motor:
-                updates["NRO_MOTOR"] = info_motor["engine_number"]
-                updates["COMBUSTIBLE"] = info_motor["fuel_type"]
-                updates["PATENTE"] = info_motor["license_plate"]
-                updates["model_image"] = info_motor["model_image"]
-                updates["model_url"] = info_motor["model_url"]
-                updates["TRACCION"] = info_motor["traction"]
-                updates["TRANSMISION"] = info_motor["transmission"]
-                updates["VERSION"] = info_motor["version_name"]
-                updates["NRO_VIN"] = info_motor["vin"]
-
-            if info:
-                updates["brand_id"] = info.get("brand_id", "")
-                updates["model_id"] = info.get("model_id", "")
-                updates["version_id"] = info.get("version_id", "")
-                updates["request_id"] = info.get("request_id", "")
-                updates["MARCA"] = info.get("brand_name", "")
-                updates["COLOR"] = info.get("color", "")
-                updates["CILINDRADA"] = info.get("cylinder_capacity", "")
-                updates["MODELO"] = info.get("model_name", "")
-                updates["showName"] = info.get("showName", "")
-                updates["TIPO_DE_VEHICULO"] = info.get("vehicle_type", "")
-                updates["ANO"] = info.get("year", "")
-
-                # 2) get_price si tiene datos suficientes
-                brand_id = info.get("brand_id")
-                model_id = info.get("model_id")
-                version_id = info.get("version_id")
-                request_id = info.get("request_id")
-                year = info.get("year")
-
-                if all([brand_id, model_id, version_id, request_id, year]):
-                    price_resp = self.api.get_price(
-                        brand_id=brand_id,
-                        model_id=model_id,
-                        version_id=version_id,
-                        request_id=request_id,
-                        year=year,
-                    )
-                    if price_resp:
-                        # depende de cómo venga la API; acá supongo que trae 'suggested_price'
-                        # directamente en el nivel raíz
-                        updates["suggested_price"] = price_resp.get("publication", {}).get("suggested_price", "")
-                else:
-                    print(f"No hay datos suficientes para precio en item {stock_number}.")
-            else:
-                print(f"No se obtuvo info para la patente {license_plate} (item {stock_number}).")
-
-            # 3) Actualizar en Dynamo y marcar processed=True
-            if updates:
-                self.repo.update_item_with_processed_flag(stock_number=stock_number, updates=updates)
-                print(f"Item {stock_number} actualizado y marcado como processed=True.")
-            else:
-                # Podés decidir si igual lo marcás como processed=True para no reintentar
-                self.repo.update_item_with_processed_flag(stock_number=stock_number, updates={})
-                print(f"Item {stock_number} sin updates. Podés decidir si lo marcás o no como procesado.")
-
-
-# -----------------------------
-# main (para pruebas locales)
-# -----------------------------
 def lambda_handler(event, context):
-    repo = Glo3DDynamoRepository(table_name=DYNAMO_TABLE_NAME)
-    processor = ProcessAutored(repo=repo)
-
-    # podés limitar cuántos procesa por corrida (por ej. en Glue/Lambda)
-    processor.process(limit=None)  # None = todos los no procesados
-    print("Llamando a Rainworx Lambda para siguiente paso...")
-    lambda_client.invoke(
-    FunctionName=PROCESS_FUNCTION_NAME,
-    InvocationType="Event",
-    Payload=json.dumps({"source": "autored"}).encode("utf-8")
-    )
-
+    process_item()
+    return {"status": "ok"}
