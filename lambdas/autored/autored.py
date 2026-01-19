@@ -293,7 +293,8 @@ class ProcessAutored:
                 print(f"No se obtuvo info para la patente {license_plate} (item {stock_number}).")
 
             # 3) Actualizar en Dynamo y marcar processed=True
-            if updates:
+
+            if len(updates) > 0:
                 self.repo.update_item_with_processed_flag(stock_number=stock_number, updates=updates)
                 print(f"Item {stock_number} actualizado y marcado como processed=True.")
             else:
