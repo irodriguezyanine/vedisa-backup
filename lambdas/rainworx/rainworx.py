@@ -152,7 +152,7 @@ class RainworxAPI:
             "Items": items_payload,
             "Raw": None,
         }
-
+        print(payload)
         return payload
 
     def create_listing(self, payload: dict) -> Tuple[Optional[str], bool, int]:
