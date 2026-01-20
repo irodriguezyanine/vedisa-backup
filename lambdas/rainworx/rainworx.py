@@ -132,11 +132,11 @@ class RainworxAPI:
             "TRACCION": ("fields", "drive_type", ""),
             "TIPO DE VEHICULO": ("fields", "trim", ""),
             "PATENTE": ("item", "license_plate", ""),
-            "NRO VIN": ("item", "vin", ""),
-            "NRO MOTOR": ("item", "engine_number", ""),
-            "MODELO": ("item", "model_name", ""),
-            "MARCA": ("item", "brand_name", ""),
-            "COLOR": ("item", "color", ""),
+            "NRO VIN": ("fields", "n_de_vin", ""),
+            "NRO MOTOR": ("fields", "ndm", ""),
+            "MODELO": ("fields", "model", ""),
+            "MARCA": ("fields", "make", ""),
+            "COLOR": ("fields", "exterior_color", ""),
             "ANO": ("fields", "year", ""),
         }
 
