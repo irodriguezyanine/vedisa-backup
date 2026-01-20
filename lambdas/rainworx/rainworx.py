@@ -195,6 +195,10 @@ class RainworxAPI:
             value = item.get(key, default) if src == "item" else fields.get(key, default)
             items_payload[rw_key] = value
 
+        items_payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
+        items_payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
+
+
         payload = {
             "CultureUIName": "es",
             "CultureName": "es",
@@ -300,8 +304,6 @@ def process_items():
         print(f"\n--- Processing stock {stock} ---")
 
         payload = api.build_payload_from_item(item)
-        payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
-        payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
 
         listing_id, exists, status_code = api.create_listing(payload)
 
