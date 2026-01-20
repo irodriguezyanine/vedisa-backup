@@ -124,20 +124,53 @@ class RainworxAPI:
         }
 
         FIELD_MAP = {
-            "ReservePrice": ("fields", "price_second", ""),
-            "COMBUSTIBLE": ("item", "fuelTypeName", ""),
-            "CILINDRADA": ("item", "cylinder_capacity", ""),
+            # Core
             "VERSION": ("fields", "ver", ""),
+            "MODELO": ("fields", "model", ""),
+            "MARCA": ("fields", "make", ""),
+            "ANO": ("fields", "year", ""),
+            "COLOR": ("fields", "exterior_color", ""),
+            "CILINDRADA": ("item", "cylinder_capacity", ""),
+            "COMBUSTIBLE": ("item", "fuelTypeName", ""),
+
+            # Ownership & docs
+            "UNICO PROPIETARIO": ("fields", "unico_propietario", ""),
+            "RUT PROPIETARIO ANTERIOR": ("fields", "npa", ""),
+            "NOMBRE PROPIETARIO ANTERIOR": ("fields", "npa", ""),
+            "PATENTE": ("fields", "ppu", ""),
+            "TAG": ("fields", "tag", ""),
+
+            # Vehicle identifiers
+            "NRO VIN": ("fields", "n_de_vin", ""),
+            "NRO CHASIS": ("fields", "n_de_chasis", ""),
+            "NRO MOTOR": ("fields", "ndm", ""),
+            "NRO SERIE": ("fields", "nds", ""),
+
+            # Usage & condition
+            "KILOMETRAJE": ("fields", "mileage", ""),
+            "ESTADO AIRBAGS": ("fields", "eda", ""),
+            "SINIESTRO": ("fields", "eda", ""),
+
+            # Mechanical tests
+            "PRUEBA BASICA MOTOR": ("fields", "pbm", ""),
+            "PRUEBA BASICA DESPLAZAMIENTO": ("fields", "pdd", ""),
+
+            # Transmission / type
             "TRANSMISION": ("fields", "transmission", ""),
             "TRACCION": ("fields", "drive_type", ""),
             "TIPO DE VEHICULO": ("fields", "trim", ""),
-            "PATENTE": ("item", "license_plate", ""),
-            "NRO VIN": ("fields", "n_de_vin", ""),
-            "NRO MOTOR": ("fields", "ndm", ""),
-            "MODELO": ("fields", "model", ""),
-            "MARCA": ("fields", "make", ""),
-            "COLOR": ("fields", "exterior_color", ""),
-            "ANO": ("fields", "year", ""),
+            "ARO": ("fields", "aro", ""),
+
+            # Legal / admin
+            "MULTAS DE TRANSITO": ("fields", "mul", ""),
+            "SEGURO OBLIGATORIO VENCE": ("fields", "rpa", ""),
+            "PERMISO DE CIRCULACION VENCE": ("fields", "rpa", ""),
+            "REV TECNICA O HOMOLOGACION VENCE": ("fields", "rpa", ""),
+
+            # Location & logistics
+            "UBICACION": ("fields", "ubi", ""),
+            "Transportista": ("fields", "tra", ""),
+            "Taller": ("fields", "tal", ""),
         }
 
         for rw_key, (src, key, default) in FIELD_MAP.items():
