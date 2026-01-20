@@ -24,7 +24,25 @@ def everything_to_string(obj):
         return str(obj)
     return str(obj)
 
+def to_bool(value):
+    if value is None:
+        return ""
+    v = str(value).strip().lower()
+    return "true" if v in ("si", "sí", "yes", "true", "1") else "false"
 
+
+def to_int(value):
+    if value is None:
+        return ""
+    v = str(value).strip().lower()
+    if v in ("si", "sí", "yes", "true"):
+        return "1"
+    if v in ("no", "false"):
+        return "0"
+    try:
+        return str(int(v))
+    except Exception:
+        return "0"
 # ---------- config Rainworx ----------------
 
 BASE_URL = "https://www.vehiculoschocados.cl"
@@ -282,6 +300,8 @@ def process_items():
         print(f"\n--- Processing stock {stock} ---")
 
         payload = api.build_payload_from_item(item)
+        payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
+        payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
 
         listing_id, exists, status_code = api.create_listing(payload)
 
