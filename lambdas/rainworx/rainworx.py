@@ -145,7 +145,7 @@ class RainworxAPI:
                 <p>{title}</p><br/>
                 <div style="background:#ffe9b3;padding:10px;border-radius:8px;
                 font-size:20px;font-weight:bold;color:#c0392b;text-align:center;">
-                Precio Referencial Publicación: ${price_reference}
+                Precio Promedio Publicación Modelo: ${price_reference}
                 </div>
             """,
         }
