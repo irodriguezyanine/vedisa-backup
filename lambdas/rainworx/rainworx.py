@@ -43,6 +43,14 @@ def to_int(value):
         return str(int(v))
     except Exception:
         return "0"
+
+def format_clp(value) -> str:
+    if value in (None, "", 0):
+        return "0"
+    try:
+        return f"{int(value):,}".replace(",", ".")
+    except Exception:
+        return "0"
 # ---------- config Rainworx ----------------
 
 BASE_URL = "https://www.vehiculoschocados.cl"
@@ -117,7 +125,8 @@ class RainworxAPI:
     def build_payload_from_item(self, item: dict) -> dict:
         fields = item.get("fields", {})
 
-        price_reference = str(item.get("suggested_price", "0"))
+        raw_price = item.get("suggested_price", 0)
+        price_reference = format_clp(raw_price)
         title = item.get("showName", "Sin título")
 
         items_payload = {
