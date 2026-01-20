@@ -207,7 +207,7 @@ class RainworxAPI:
 
         items_payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
         items_payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
-        items_payload["KILOMETRAJE"] = str(int(fields.get("mileage", 0)))
+        items_payload["KILOMETRAJE"] = format_clp(fields.get("mileage", 0))
 
 
         payload = {
