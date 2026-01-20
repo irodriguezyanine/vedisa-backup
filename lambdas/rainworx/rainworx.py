@@ -153,7 +153,7 @@ class RainworxAPI:
 
             # Ownership & docs
             "UNICO PROPIETARIO": ("fields", "unico_propietario", ""),
-            "RUT PROPIETARIO ANTERIOR": ("fields", "npa", ""),
+            "RUT PROPIETARIO ANTERIOR": ("fields", "rpa", ""),
             "NOMBRE PROPIETARIO ANTERIOR": ("fields", "npa", ""),
             "PATENTE": ("fields", "ppu", ""),
             "TAG": ("fields", "tag", ""),
@@ -167,7 +167,7 @@ class RainworxAPI:
             # Usage & condition
             "KILOMETRAJE": ("fields", "mileage", ""),
             "ESTADO AIRBAGS": ("fields", "eda", ""),
-            "SINIESTRO": ("fields", "eda", ""),
+            "SINIESTRO": ("fields", "n°s", ""),
 
             # Mechanical tests
             "PRUEBA BASICA MOTOR": ("fields", "pbm", ""),
@@ -181,9 +181,9 @@ class RainworxAPI:
 
             # Legal / admin
             "MULTAS DE TRANSITO": ("fields", "mul", ""),
-            "SEGURO OBLIGATORIO VENCE": ("fields", "rpa", ""),
-            "PERMISO DE CIRCULACION VENCE": ("fields", "rpa", ""),
-            "REV TECNICA O HOMOLOGACION VENCE": ("fields", "rpa", ""),
+            "SEGURO OBLIGATORIO VENCE": ("fields", "vso", ""),
+            "PERMISO DE CIRCULACION VENCE": ("fields", "vpc", ""),
+            "REV TECNICA O HOMOLOGACION VENCE": ("fields", "vrt", ""),
 
             # Location & logistics
             "UBICACION": ("fields", "ubi", ""),
