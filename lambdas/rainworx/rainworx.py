@@ -179,7 +179,7 @@ class RainworxAPI:
             "SINIESTRO": ("fields", "n°s", ""),
 
             # Mechanical tests
-            "PRUEBA BASICA MOTOR": ("fields", "pbm", ""),
+            "PRUEBA BASICA MOTOR": ("fields", "pdm", ""),
             "PRUEBA BASICA DESPLAZAMIENTO": ("fields", "pdd", ""),
 
             # Transmission / type
@@ -206,6 +206,7 @@ class RainworxAPI:
 
         items_payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
         items_payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
+        items_payload["KILOMETRAJE"] = format_clp(fields.get("mileage"))
 
 
         payload = {

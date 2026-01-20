@@ -197,8 +197,9 @@ class ProcessAutored:
                 updates["fields"].update(
                     {
                         "ndm": info_motor.get("engine_number"),
+                        "fuel": info_motor.get("fuelTypeName"),
                         "ppu": info_motor.get("license_plate"),
-                        "drive_type": info_motor.get("traction"),
+                        "drive_type": info_motor.get("tractionName"),
                         "ver": info_motor.get("version_name"),
                         "n_de_vin": info_motor.get("vin"),
                     }
@@ -207,7 +208,6 @@ class ProcessAutored:
                 updates.update(
                     {
                         "extracted_vin": info_motor.get("extracted_vin"),
-                        "fuelTypeName": info_motor.get("fuelTypeName"),
                         "fuel_type": info_motor.get("fuel_type"),
                         "model_image": info_motor.get("model_image"),
                         "model_url": info_motor.get("model_url"),
