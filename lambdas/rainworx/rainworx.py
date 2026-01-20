@@ -137,7 +137,7 @@ class RainworxAPI:
             "MODELO": ("item", "model_name", ""),
             "MARCA": ("item", "brand_name", ""),
             "COLOR": ("item", "color", ""),
-            "ANO": ("item", "year", ""),
+            "ANO": ("fields", "year", ""),
         }
 
         for rw_key, (src, key, default) in FIELD_MAP.items():
@@ -153,7 +153,7 @@ class RainworxAPI:
             "Raw": None,
         }
         print(payload)
-        return payload
+        return everything_to_string(payload)
 
     def create_listing(self, payload: dict) -> Tuple[Optional[str], bool, int]:
         resp = requests.post(
