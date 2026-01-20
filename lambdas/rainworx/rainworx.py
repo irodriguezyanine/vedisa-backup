@@ -155,6 +155,7 @@ class RainworxAPI:
             "VERSION": ("fields", "ver", ""),
             "MODELO": ("fields", "model", ""),
             "MARCA": ("fields", "make", ""),
+            "LLAVES": ("fields", "lla", ""),
             "ANO": ("fields", "year", ""),
             "COLOR": ("fields", "exterior_color", ""),
             "CILINDRADA": ("item", "cylinder_capacity", ""),
@@ -206,7 +207,7 @@ class RainworxAPI:
 
         items_payload["UNICO PROPIETARIO"] = to_bool(fields.get("unico_propietario"))
         items_payload["MULTAS DE TRANSITO"] = to_int(fields.get("mul"))
-        items_payload["KILOMETRAJE"] = format_clp(fields.get("mileage"))
+        items_payload["KILOMETRAJE"] = str(int(fields.get("mileage", 0)))
 
 
         payload = {
