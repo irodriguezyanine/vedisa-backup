@@ -117,7 +117,7 @@ class RainworxAPI:
     def build_payload_from_item(self, item: dict) -> dict:
         fields = item.get("fields", {})
 
-        price_reference = str(fields.get("price", "0"))
+        price_reference = str(fields.get("suggested_price", "0"))
         title = item.get("showName", "Sin título")
 
         items_payload = {
