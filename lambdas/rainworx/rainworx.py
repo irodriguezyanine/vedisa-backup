@@ -153,7 +153,7 @@ class RainworxAPI:
             "Raw": None,
         }
 
-        return everything_to_string(payload)
+        return payload
 
     def create_listing(self, payload: dict) -> Tuple[Optional[str], bool, int]:
         resp = requests.post(
