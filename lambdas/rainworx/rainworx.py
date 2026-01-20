@@ -155,7 +155,7 @@ class RainworxAPI:
 
         return everything_to_string(payload)
 
-    def create_listing(self, payload: dict) -> Tuple[Optional[str], bool]:
+    def create_listing(self, payload: dict) -> Tuple[Optional[str], bool, int]:
         resp = requests.post(
             LISTING_URL,
             headers=self.headers,
@@ -163,19 +163,24 @@ class RainworxAPI:
             timeout=30,
         )
 
-        if resp.status_code == 201:
+        # Print full response for debugging
+        print("Rainworx create listing status:", resp.status_code)
+        print("Rainworx create listing response:", resp.text)
+
+        if resp.status_code in (200, 201):
             location = resp.headers.get("Location")
-            return location.rstrip("/").split("/")[-1], False if location else (None, False)
+            if location:
+                return location.rstrip("/").split("/")[-1], False, resp.status_code
 
         try:
             data = resp.json()
         except Exception:
-            return None, False
+            return None, False, resp.status_code
 
         if any("LotNumber_Exists" in str(d) for d in data.get("Details", [])):
-            return None, True
+            return None, True, resp.status_code
 
-        return None, False
+        return None, False, resp.status_code
 
     def get_images(self, item: dict) -> list[str]:
         gallery = item.get("gallery", {})
@@ -237,21 +242,51 @@ def process_items():
 
     for item in items:
         stock = item.get("stock_number")
-        payload = api.build_payload_from_item(item)
-
-        listing_id, exists = api.create_listing(payload)
-
-        if exists:
-            repo.mark_uploaded(stock)
+        if not stock:
+            print("Skipping item with no stock_number")
             continue
 
-        if listing_id:
-            for idx, img in enumerate(api.get_images(item)):
-                guid = api.upload_image(img, idx)
-                if guid:
-                    api.assign_image(listing_id, guid, idx)
+        print(f"\n--- Processing stock {stock} ---")
 
-        repo.mark_uploaded(stock)
+        payload = api.build_payload_from_item(item)
+
+        listing_id, exists, status_code = api.create_listing(payload)
+
+        # SUCCESS: Listing created or accepted
+        if status_code in (200, 201):
+            print(f"Listing request successful for {stock} (status {status_code})")
+
+            if listing_id:
+                print(f"Listing ID: {listing_id}")
+
+                # Upload images
+                for idx, img in enumerate(api.get_images(item)):
+                    try:
+                        guid = api.upload_image(img, idx)
+                        if guid:
+                            api.assign_image(listing_id, guid, idx)
+                            print(f"Image {idx} uploaded and assigned (GUID {guid})")
+                    except Exception as e:
+                        print(f"Image {idx} failed for {stock}: {e}")
+
+            repo.mark_uploaded(stock)
+            print(f"Stock {stock} marked as uploaded_to_web")
+
+        # EXISTS: Lot number already exists
+        elif exists:
+            print(f"Stock {stock} already exists in Rainworx")
+            repo.mark_uploaded(stock)
+            print(f"Stock {stock} marked as uploaded_to_web (exists)")
+
+        # FAILURE: Do not mark uploaded
+        else:
+            print(
+                f"FAILED to upload stock {stock} | "
+                f"HTTP status: {status_code}"
+            )
+            print("Item will be retried on next run")
+
+
 
 
 # ---------- Lambda handler ------------------
